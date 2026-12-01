@@ -1,294 +1,219 @@
------------ / alcohol
+-- Usable items: food, drinks, alcohol, drugs, armour, parachutes, fireworks, lockpicks, binoculars.
+--
+-- The server decides everything. Using an item starts a timed use (see Small.StartUse in lib/server.lua);
+-- when the client's progress bar finishes, the server takes the item and applies the effect itself:
+-- clients never send hunger, thirst or armour values, and can't ask for free items.
 
-for k, _ in pairs(Config.Consumables.alcohol) do
-    QBCore.Functions.CreateUseableItem(k, function(source, item)
-        TriggerClientEvent('consumables:client:DrinkAlcohol', source, item.name)
-    end)
+local armorWorn = {}      -- [src] = 'armor' | 'heavyarmor', so /resetarmor only gives back a vest that was used
+local parachuteOn = {}    -- [src] = true while wearing a used parachute, so packing it gives one back
+local alcoholDrinks = {}  -- [src] = { count, last } for the drunk effect
+
+local function take(src, itemName, slot, reason)
+    if not Small.Inventory():RemoveItem(src, itemName, 1, slot, reason) then return false end
+    Small.ItemBox(src, itemName, 'remove')
+    return true
 end
 
------------ / Eat
-
-for k, _ in pairs(Config.Consumables.eat) do
-    QBCore.Functions.CreateUseableItem(k, function(source, item)
-        if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:consumables:eat') then return end
-        TriggerClientEvent('consumables:client:Eat', source, item.name)
-    end)
-end
-
------------ / Drink
-for k, _ in pairs(Config.Consumables.drink) do
-    QBCore.Functions.CreateUseableItem(k, function(source, item)
-        if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:consumables:drink') then return end
-        TriggerClientEvent('consumables:client:Drink', source, item.name)
-    end)
-end
-
------------ / Custom
-for k, _ in pairs(Config.Consumables.custom) do
-    QBCore.Functions.CreateUseableItem(k, function(source, item)
-        if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:consumables:custom') then return end
-        TriggerClientEvent('consumables:client:Custom', source, item.name)
-    end)
-end
-
-local function createItem(name, type)
-    QBCore.Functions.CreateUseableItem(name, function(source, item)
-        if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:consumables:createItem') then return end
-        TriggerClientEvent('consumables:client:' .. type, source, item.name)
-    end)
-end
------------ / Drug
-
-QBCore.Functions.CreateUseableItem('joint', function(source, item)
-    if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:joint') then return end
-    TriggerClientEvent('consumables:client:UseJoint', source)
-end)
-
-QBCore.Functions.CreateUseableItem('cokebaggy', function(source)
-    TriggerClientEvent('consumables:client:Cokebaggy', source)
-end)
-
-QBCore.Functions.CreateUseableItem('crack_baggy', function(source)
-    TriggerClientEvent('consumables:client:Crackbaggy', source)
-end)
-
-QBCore.Functions.CreateUseableItem('xtcbaggy', function(source)
-    TriggerClientEvent('consumables:client:EcstasyBaggy', source)
-end)
-
-QBCore.Functions.CreateUseableItem('oxy', function(source)
-    TriggerClientEvent('consumables:client:oxy', source)
-end)
-
-QBCore.Functions.CreateUseableItem('meth', function(source)
-    TriggerClientEvent('consumables:client:meth', source)
-end)
-
------------ / Tools
-
-QBCore.Functions.CreateUseableItem('armor', function(source)
-    TriggerClientEvent('consumables:client:UseArmor', source)
-end)
-
-QBCore.Functions.CreateUseableItem('heavyarmor', function(source)
-    TriggerClientEvent('consumables:client:UseHeavyArmor', source)
-end)
-
-QBCore.Commands.Add('resetarmor', 'Resets Vest (Police Only)', {}, false, function(source)
-    local Player = exports['qb-core']:GetPlayer(source)
-    if Player.PlayerData.job.name == 'police' then
-        TriggerClientEvent('consumables:client:ResetArmor', source)
-    else
-        TriggerClientEvent('QBCore:Notify', source, 'For Police Officer Only', 'error')
-    end
-end)
-
-QBCore.Functions.CreateUseableItem('binoculars', function(source)
-    TriggerClientEvent('binoculars:Toggle', source)
-end)
-
-QBCore.Functions.CreateUseableItem('parachute', function(source, item)
-    if not exports['qb-inventory']:RemoveItem(source, item.name, 1, item.slot, 'qb-smallresources:parachute') then return end
-    TriggerClientEvent('consumables:client:UseParachute', source)
-end)
-
-QBCore.Commands.Add('resetparachute', 'Resets Parachute', {}, false, function(source)
-    TriggerClientEvent('consumables:client:ResetParachute', source)
-end)
-
------------ / Firework
-
-for _, v in pairs(Config.Fireworks.items) do
-    QBCore.Functions.CreateUseableItem(v, function(source, item)
+--- Registers a usable item that plays a progress bar and then runs `effect`.
+--- @param itemName string
+--- @param key string progress bar preset on the client
+--- @param duration number|table milliseconds, or { min, max }
+--- @param effect fun(src: number, itemName: string)|nil
+--- @param extra table|nil sent to the client with the bar
+local function timedItem(itemName, key, duration, effect, extra)
+    Core.Functions.CreateUseableItem(itemName, function(source, item)
         local src = source
-        TriggerClientEvent('fireworks:client:UseFirework', src, item.name, 'proj_indep_firework')
+        Small.StartUse(src, key, Small.Roll(duration), function()
+            if not take(src, itemName, item.slot, 'vanta-smallresources:' .. key) then return end
+            if effect then effect(src, itemName) end
+            TriggerClientEvent('vanta-smallresources:client:Used', src, key, itemName)
+        end, extra)
     end)
 end
 
------------ / Lockpicking
+-- ── Food, drink, alcohol, custom ───────────────────────────────────────────
 
-QBCore.Functions.CreateUseableItem('lockpick', function(source)
+local function addEat(name)
+    timedItem(name, 'eat', 5000, function(src)
+        Small.AddNeed(src, 'hunger', Small.Roll(Config.Consumables.eat[name]))
+        Small.RelieveStress(src, math.random(2, 4))
+    end)
+end
+
+local function addDrink(name)
+    timedItem(name, 'drink', 5000, function(src)
+        Small.AddNeed(src, 'thirst', Small.Roll(Config.Consumables.drink[name]))
+    end)
+end
+
+local function addAlcohol(name)
+    timedItem(name, 'alcohol', { 3000, 6000 }, function(src)
+        Small.AddNeed(src, 'thirst', Small.Roll(Config.Consumables.alcohol[name]))
+        Small.RelieveStress(src, math.random(2, 4))
+        local drinks = alcoholDrinks[src] or { count = 0 }
+        -- one drink wears off every 15 minutes
+        if drinks.last then drinks.count = math.max(0, drinks.count - math.floor((os.time() - drinks.last) / 900)) end
+        drinks.count += 1
+        drinks.last = os.time()
+        alcoholDrinks[src] = drinks
+        TriggerClientEvent('vanta-smallresources:client:Drunk', src, drinks.count)
+    end)
+end
+
+local function addCustom(name)
+    local data = Config.Consumables.custom[name]
+    timedItem(name, 'custom', data.progress and data.progress.time or 5000, function(src)
+        local replenish = data.replenish or {}
+        if replenish.type then
+            Small.AddNeed(src, replenish.type:lower(), Small.Roll(replenish.replenish))
+        end
+        if replenish.isAlcohol then
+            local drinks = alcoholDrinks[src] or { count = 0 }
+            drinks.count += 1
+            drinks.last = os.time()
+            alcoholDrinks[src] = drinks
+            TriggerClientEvent('vanta-smallresources:client:Drunk', src, drinks.count)
+        end
+        if replenish.event then
+            if replenish.server then
+                TriggerEvent(replenish.event, src)
+            else
+                TriggerClientEvent(replenish.event, src)
+            end
+        end
+    end, { progress = data.progress, animation = data.animation, prop = data.prop })
+end
+
+for name in pairs(Config.Consumables.eat) do addEat(name) end
+for name in pairs(Config.Consumables.drink) do addDrink(name) end
+for name in pairs(Config.Consumables.alcohol) do addAlcohol(name) end
+for name in pairs(Config.Consumables.custom) do addCustom(name) end
+
+-- ── Drugs ──────────────────────────────────────────────────────────────────
+
+timedItem('joint', 'joint', 1500, function(src)
+    Small.RelieveStress(src, Small.Roll(Config.RelieveWeedStress))
+end)
+timedItem('cokebaggy', 'coke', { 5000, 8000 })
+timedItem('crack_baggy', 'crack', { 7000, 10000 })
+timedItem('xtcbaggy', 'ecstasy', 3000)
+timedItem('oxy', 'oxy', 2000)
+timedItem('meth', 'meth', 1500)
+
+-- ── Armour ─────────────────────────────────────────────────────────────────
+
+local function armorItem(itemName, amount)
+    Core.Functions.CreateUseableItem(itemName, function(source, item)
+        local src = source
+        if GetPedArmour(GetPlayerPed(src)) >= amount then
+            return Small.Notify(src, Lang:t('consumables.armor_full'), 'error')
+        end
+        Small.StartUse(src, itemName, 5000, function()
+            if not take(src, itemName, item.slot, 'vanta-smallresources:' .. itemName) then return end
+            SetPedArmour(GetPlayerPed(src), amount)
+            local Player = Core.Functions.GetPlayer(src)
+            if Player then Player.Functions.SetMetaData('armor', amount) end -- kept across relogs
+            armorWorn[src] = itemName
+            TriggerClientEvent('vanta-smallresources:client:Used', src, itemName, itemName)
+        end)
+    end)
+end
+
+armorItem('armor', 75)
+armorItem('heavyarmor', 100)
+
+Core.Commands.Add('resetarmor', Lang:t('commands.resetarmor'), {}, false, function(source)
+    local src = source
+    local Player = Core.Functions.GetPlayer(src)
+    if not Player or Player.PlayerData.job.name ~= 'police' then
+        return Small.Notify(src, Lang:t('consumables.police_only'), 'error')
+    end
+    if armorWorn[src] ~= 'heavyarmor' then
+        return Small.Notify(src, Lang:t('consumables.armor_empty'), 'error')
+    end
+    Small.StartUse(src, 'removearmor', 2500, function()
+        if armorWorn[src] ~= 'heavyarmor' then return end
+        armorWorn[src] = nil
+        SetPedArmour(GetPlayerPed(src), 0)
+        local Player = Core.Functions.GetPlayer(src)
+        if Player then Player.Functions.SetMetaData('armor', 0) end
+        Small.Inventory():AddItem(src, 'heavyarmor', 1, false, false, 'vanta-smallresources:resetarmor')
+        Small.ItemBox(src, 'heavyarmor', 'add')
+        TriggerClientEvent('vanta-smallresources:client:Used', src, 'removearmor')
+    end)
+end)
+
+-- ── Parachute ──────────────────────────────────────────────────────────────
+
+Core.Functions.CreateUseableItem('parachute', function(source, item)
+    local src = source
+    Small.StartUse(src, 'parachute', 5000, function()
+        if not take(src, 'parachute', item.slot, 'vanta-smallresources:parachute') then return end
+        parachuteOn[src] = true
+        TriggerClientEvent('vanta-smallresources:client:Used', src, 'parachute')
+    end)
+end)
+
+Core.Commands.Add('resetparachute', Lang:t('commands.resetparachute'), {}, false, function(source)
+    local src = source
+    if not parachuteOn[src] then
+        return Small.Notify(src, Lang:t('consumables.no_parachute'), 'error')
+    end
+    Small.StartUse(src, 'packparachute', 40000, function()
+        if not parachuteOn[src] then return end
+        parachuteOn[src] = nil
+        Small.Inventory():AddItem(src, 'parachute', 1, false, false, 'vanta-smallresources:resetparachute')
+        Small.ItemBox(src, 'parachute', 'add')
+        TriggerClientEvent('vanta-smallresources:client:Used', src, 'packparachute')
+    end)
+end)
+
+-- the parachute was opened (or lost): packing it no longer gives one back
+RegisterNetEvent('vanta-smallresources:server:ParachuteUsed', function()
+    parachuteOn[source] = nil
+end)
+
+-- ── Fireworks, lockpicks, binoculars ───────────────────────────────────────
+
+for _, name in ipairs(Config.Fireworks.items) do
+    timedItem(name, 'firework', 3000)
+end
+
+Core.Functions.CreateUseableItem('lockpick', function(source)
     TriggerClientEvent('lockpicks:UseLockpick', source, false)
 end)
 
-QBCore.Functions.CreateUseableItem('advancedlockpick', function(source)
+Core.Functions.CreateUseableItem('advancedlockpick', function(source)
     TriggerClientEvent('lockpicks:UseLockpick', source, true)
 end)
 
--- Events for adding and removing specific items to fix some exploits
-
-RegisterNetEvent('consumables:server:AddParachute', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    if exports['qb-inventory']:GetItemByName(source, 'parachute') then return end
-    exports['qb-inventory']:AddItem(source, 'parachute', 1, false, false, 'consumables:server:AddParachute')
+Core.Functions.CreateUseableItem('binoculars', function(source)
+    TriggerClientEvent('binoculars:Toggle', source)
 end)
 
-RegisterNetEvent('consumables:server:resetArmor', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    if exports['qb-inventory']:GetItemByName(source, 'heavyarmor') then return end
-    exports['qb-inventory']:AddItem(source, 'heavyarmor', 1, false, false, 'consumables:server:resetArmor')
+AddEventHandler('playerDropped', function()
+    local src = source
+    armorWorn[src], parachuteOn[src], alcoholDrinks[src] = nil, nil, nil
 end)
 
-RegisterNetEvent('consumables:server:useHeavyArmor', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    if not exports['qb-inventory']:RemoveItem(source, 'heavyarmor', 1, false, 'consumables:server:useHeavyArmor') then return end
-    TriggerClientEvent('qb-inventory:client:ItemBox', source, QBCore.Shared.Items['heavyarmor'], 'remove')
-    TriggerClientEvent('hospital:server:SetArmor', source, 100)
-    SetPedArmour(GetPlayerPed(source), 100)
-end)
+-- ── Exports: add items from other resources ────────────────────────────────
+-- replenish is a number or a { min, max } range.
 
-RegisterNetEvent('consumables:server:useArmor', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    if not exports['qb-inventory']:RemoveItem(source, 'armor', 1, false, 'consumables:server:useArmor') then return end
-    TriggerClientEvent('qb-inventory:client:ItemBox', source, QBCore.Shared.Items['armor'], 'remove')
-    TriggerClientEvent('hospital:server:SetArmor', source, 75)
-    SetPedArmour(GetPlayerPed(source), 75)
-end)
-
-RegisterNetEvent('consumables:server:useMeth', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    exports['qb-inventory']:RemoveItem(source, 'meth', 1, false, 'consumables:server:useMeth')
-end)
-
-RegisterNetEvent('consumables:server:useOxy', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    exports['qb-inventory']:RemoveItem(source, 'oxy', 1, false, 'consumables:server:useOxy')
-end)
-
-RegisterNetEvent('consumables:server:useXTCBaggy', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    exports['qb-inventory']:RemoveItem(source, 'xtcbaggy', 1, false, 'consumables:server:useXTCBaggy')
-end)
-
-RegisterNetEvent('consumables:server:useCrackBaggy', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    exports['qb-inventory']:RemoveItem(source, 'crack_baggy', 1, false, 'consumables:server:useCrackBaggy')
-end)
-
-RegisterNetEvent('consumables:server:useCokeBaggy', function()
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    exports['qb-inventory']:RemoveItem(source, 'cokebaggy', 1, false, 'consumables:server:useCokeBaggy')
-end)
-
-RegisterNetEvent('consumables:server:drinkAlcohol', function(item)
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    local foundItem = nil
-
-    for k in pairs(Config.Consumables.alcohol) do
-        if k == item then
-            foundItem = k
-            break
-        end
-    end
-
-    if not foundItem then return end
-    exports['qb-inventory']:RemoveItem(source, foundItem, 1, false, 'consumables:server:drinkAlcohol')
-end)
-
-RegisterNetEvent('consumables:server:UseFirework', function(item)
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    local foundItem = nil
-
-    for i = 1, #Config.Fireworks.items do
-        if Config.Fireworks.items[i] == item then
-            foundItem = Config.Fireworks.items[i]
-            break
-        end
-    end
-
-    if not foundItem then return end
-    exports['qb-inventory']:RemoveItem(source, foundItem, 1, false, 'consumables:server:UseFirework')
-end)
-
-RegisterNetEvent('consumables:server:addThirst', function(amount)
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    Player.SetMetaData('thirst', amount)
-    TriggerClientEvent('hud:client:UpdateNeeds', source, Player.PlayerData.metadata.hunger, amount)
-end)
-
-RegisterNetEvent('consumables:server:addHunger', function(amount)
-    local Player = exports['qb-core']:GetPlayer(source)
-    if not Player then return end
-    Player.SetMetaData('hunger', amount)
-    TriggerClientEvent('hud:client:UpdateNeeds', source, amount, Player.PlayerData.metadata.thirst)
-end)
-
-QBCore.Functions.CreateCallback('consumables:itemdata', function(_, cb, itemName)
-    cb(Config.Consumables.custom[itemName])
-end)
-
----Checks if item already exists in the table. If not, it creates it.
----@param drinkName string name of item
----@param replenish number amount it replenishes
----@return boolean, string
-local function addDrink(drinkName, replenish)
-    if Config.Consumables.drink[drinkName] ~= nil then
-        return false, 'already added'
-    else
-        Config.Consumables.drink[drinkName] = replenish
-        createItem(drinkName, 'Drink')
+local function adder(category, register)
+    return function(name, data)
+        if Config.Consumables[category][name] ~= nil then return false, 'already added' end
+        Config.Consumables[category][name] = data
+        register(name)
         return true, 'success'
     end
 end
 
-exports('AddDrink', addDrink)
+exports('AddFood', adder('eat', addEat))
+exports('AddDrink', adder('drink', addDrink))
+exports('AddAlcohol', adder('alcohol', addAlcohol))
+exports('AddCustom', adder('custom', addCustom))
 
----Checks if item already exists in the table. If not, it creates it.
----@param foodName string name of item
----@param replenish number amount it replenishes
----@return boolean, string
-local function addFood(foodName, replenish)
-    if Config.Consumables.eat[foodName] ~= nil then
-        return false, 'already added'
-    else
-        Config.Consumables.eat[foodName] = replenish
-        createItem(foodName, 'Eat')
-        return true, 'success'
-    end
-end
-
-exports('AddFood', addFood)
-
----Checks if item already exists in the table. If not, it creates it.
----@param alcoholName string name of item
----@param replenish number amount it replenishes
----@return boolean, string
-local function addAlcohol(alcoholName, replenish)
-    if Config.Consumables.alcohol[alcoholName] ~= nil then
-        return false, 'already added'
-    else
-        Config.Consumables.alcohol[alcoholName] = replenish
-        createItem(alcoholName, 'DrinkAlcohol')
-        return true, 'success'
-    end
-end
-
-exports('AddAlcohol', addAlcohol)
-
----Checks if item already exists in the table. If not, it creates it.
----@param itemName string name of item
----@param data number amount it replenishes
----@return boolean, string
-local function addCustom(itemName, data)
-    if Config.Consumables.custom[itemName] ~= nil then
-        return false, 'already added'
-    else
-        Config.Consumables.custom[itemName] = data
-        createItem(itemName, 'Custom')
-        return true, 'success'
-    end
-end
-
-exports('AddCustom', addCustom)
+-- Server-side needs changes for other resources (the old client events that set these were removed:
+-- any client could set its own hunger and thirst with them).
+exports('AddHunger', function(src, amount) Small.AddNeed(src, 'hunger', tonumber(amount) or 0) end)
+exports('AddThirst', function(src, amount) Small.AddNeed(src, 'thirst', tonumber(amount) or 0) end)

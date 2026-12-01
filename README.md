@@ -1,9 +1,102 @@
-# qb-smallresources
-Base scripts for QB-Core Framework :building_construction:
+# vanta-smallresources
 
-# License
+Small gameplay features for [Vanta Core](https://github.com/Vanta-Core-FiveM/vanta-core), in one resource. Forked from qb-smallresources.
 
-    QBCore Framework
+- Food, drinks, alcohol and drugs, with their effects
+- Body armour, parachutes, fireworks, binoculars, lockpicks (item use)
+- Crash ejection and a race harness (the seatbelt key itself is vanta-hud's)
+- Carwashes, teleport pads (elevators), pushing broken-down vehicles
+- AFK kick, hands up, crouch, point, tackle, no seat shuffling, `/id`
+- No ambient cops, dispatch, wanted levels, weapon drops or blacklisted vehicles; traffic and ped density
+- Discord or FiveManage logging, Discord rich presence, daily timed jobs
+
+## Requirements
+
+- [vanta-core](https://github.com/Vanta-Core-FiveM/vanta-core)
+- An inventory: [vanta-inventory](https://github.com/Vanta-Core-FiveM/vanta-inventory) (or qb-inventory)
+
+### Optional
+
+- [vanta-hud](https://github.com/Vanta-Core-FiveM/vanta-hud): seatbelt, cruise control, stress relief from food and joints
+- [vanta-target](https://github.com/Vanta-Core-FiveM/vanta-target): pushing vehicles, and carwashes with `setr UseTarget true`
+- progressbar: used for the progress bars when it's running. Without it, a built-in one shows the time left
+  in the corner (X cancels)
+
+PolyZone and qb-menu are not needed.
+
+## Installation
+
+Put this folder in your `resources` directory and add, after `vanta-core`:
+
+```cfg
+ensure vanta-smallresources
+```
+
+Settings are in `config.lua`. Discord webhooks are at the top of `server/logs.lua`.
+
+The resource also answers to the `qb-smallresources` name, so `exports['qb-smallresources']` calls from other
+resources still work.
+
+## How item use works
+
+Using an item plays a progress bar. The server starts the use, and when the bar finishes it checks the use was
+started and lasted long enough, takes the item and applies the effect itself. Clients never send hunger,
+thirst or armour values. Cancelling the bar keeps the item.
+
+Food and drink amounts in `Config.Consumables` are `{ min, max }` ranges, rolled on every use.
+
+## For other resources
+
+```lua
+-- add a consumable (replenish: a number or { min, max })
+exports['vanta-smallresources']:AddFood('burger', { 30, 40 })
+exports['vanta-smallresources']:AddDrink('lemonade', 35)
+exports['vanta-smallresources']:AddAlcohol('rum', { 20, 30 })
+exports['vanta-smallresources']:AddCustom('energy_bar', { progress = { label = 'Eating...', time = 3000 }, replenish = { type = 'Hunger', replenish = 20 } })
+
+-- change needs from server code
+exports['vanta-smallresources']:AddHunger(source, 25)
+exports['vanta-smallresources']:AddThirst(source, 25)
+
+-- logs (server only)
+exports['vanta-smallresources']:CreateLog('default', 'Title', 'green', 'Message')
+TriggerEvent('qb-log:server:CreateLog', 'default', 'Title', 'green', 'Message') -- the old way still works
+
+-- daily jobs (server)
+local id = exports['vanta-smallresources']:CreateTimedJob(6, 0, function(day, hour, min) end)
+exports['vanta-smallresources']:StopTimedJob(id)
+```
+
+Client exports: `HasHarness`, `HasSeatbeltOn`, `getHandsup`, `GetAlcoholCount`, `addDisableControls`,
+`removeDisableControls`, `addDisableHudComponents`, `removeDisableHudComponents`, `setDisplayAmmo`, `DecorSet`.
+
+### Changes from qb-smallresources
+
+These events were removed because any client could use them to cheat: `consumables:server:addHunger`,
+`consumables:server:addThirst` (set your own hunger and thirst), `consumables:server:AddParachute` and
+`consumables:server:resetArmor` (free items), `equip:harness` and `seatbelt:DoHarnessDamage` (edit any item),
+`tackle:server:TacklePlayer` (knock down anyone on the server). `qb-log:server:CreateLog` is now server-side
+only: clients could post to your log channels and ping @everyone. Server code should use the exports above.
+
+## Testing
+
+```sh
+lua tools/test_server.lua
+```
+
+Runs the server code against fake natives and checks the item flow, the removed exploits, the harness,
+tackle, carwash and timed jobs.
+
+## Credits
+
+Based on qb-smallresources by the QBCore Framework team and contributors; their history is kept in this repository's git log.
+
+## License
+
+    vanta-smallresources
+    Copyright (C) 2026 Vanta Core contributors
+
+    Based on qb-smallresources, QBCore Framework
     Copyright (C) 2021 Joshua Eger
 
     This program is free software: you can redistribute it and/or modify
@@ -18,50 +111,3 @@ Base scripts for QB-Core Framework :building_construction:
 
     You should have received a copy of the GNU General Public License
     along with this program.  If not, see <https://www.gnu.org/licenses/>
-
-
-## Dependencies
-- [qb-core](https://github.com/qbcore-framework/qb-core)
-
-## Features
-- Consumeable foods/beverages/drinks/drugs (sandwich, water_bottle, tosti, beer, vodka etc.)
-- Removal of GTA's default weapons drops
-- Drug effects
-- Removal of GTA's default vehicle spawns (planes, helicopters, emergency vehicles etc.)
-- Removal of GTA's default emergency service npcs
-- Removal of GTA's default wanted system
-- Useable binoculars
-- Weapon draw animations (normal/holster)
-- Ability to add teleport markers (from a place to another place)
-- Taking hostage
-- Pointing animation with finger (by pressing "B")
-- Seatbelt and cruise control
-- Useable parachute
-- Useable armor
-- Weapon recoil (specific to each weapon)
-- Tackle
-- Calm AI (adjusting npc/gang npc aggresiveness)
-- Race Harness
-- /id to see the id
-- Adjusting npc/vehicle/parked vehicle spawn rates
-- Infinite ammo for fire extinguisher and petrol can
-- Removal of GTA's default huds (weapon wheel, cash etc.)
-- Fireworks
-- Automatically engine on after entering vehicle
-- Discord rich presence
-- Crouch and prone
-
-
-
-
-## Installation
-### Manual
-- Download the script and put it in the `[qb]` directory.
-- Add the following code to your server.cfg/resouces.cfg
-```
-ensure qb-core
-ensure qb-smallresources
-```
-
-## Configuration
-Each feature has a different file name correlative with its function. You can configure each one by its own.

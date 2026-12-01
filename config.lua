@@ -1,10 +1,23 @@
 Config = {}
-QBCore = exports['qb-core']:GetCoreObject()
-Config.UseTarget = GetConvar('UseTarget', 'false') == 'true' -- Use qb-target interactions (don't change this, go to your server.cfg and add `setr UseTarget true` to use this and just that from true to false or the other way around)
+Config.UseTarget = GetConvar('UseTarget', 'false') == 'true' -- Use vanta-target interactions (set `setr UseTarget true` in server.cfg rather than changing this)
 Config.PauseMapText = ''                                     -- Text shown above the map when ESC is pressed. If left empty 'FiveM' will appear
-Config.HarnessUses = 20
-Config.DamageNeeded = 100.0                                  -- amount of damage till you can push your vehicle. 0-1000
-Config.Logging = 'discord'                                   -- fivemanage
+Config.HarnessUses = 20                                      -- crashes a race harness takes before it breaks
+Config.DamageNeeded = 100.0                                  -- a vehicle can be pushed once its engine health is at or below this. 0-1000
+Config.Logging = 'discord'                                   -- 'discord' or 'fivemanage'. Discord webhooks are in server/logs.lua
+
+-- Seatbelt and crash ejection. vanta-hud has the seatbelt key; with UseHud this resource reads the belt
+-- from vanta-hud and only adds ejection and the race harness. Without vanta-hud, set UseHud = false and
+-- this resource gives you the seatbelt key itself.
+Config.Seatbelt = {
+    UseHud = true,
+    key = 'B',
+}
+
+-- Cruise control. vanta-hud has its own (Y), so this one is off unless you don't run vanta-hud.
+Config.Cruise = {
+    enabled = false,
+    key = 'Y',
+}
 
 Config.AFK = {
     ignoredGroups = {
@@ -91,24 +104,26 @@ Config.Disable = {
     carRadio = false                                              -- When set to true car radio will default to off when entering a vehicle.
 }
 
-Config.RelieveWeedStress = math.random(15, 20) -- stress relief amount (100 max)
+Config.RelieveWeedStress = { 15, 20 } -- stress a joint relieves: a random amount in { min, max } (100 max)
 
+-- How much each item restores (out of 100): a random amount in { min, max }, rolled on every use.
+-- Other resources can add items with the AddFood, AddDrink, AddAlcohol and AddCustom exports.
 Config.Consumables = {
     eat = { -- default food items
-        ['sandwich'] = math.random(35, 54),
-        ['tosti'] = math.random(40, 50),
-        ['twerks_candy'] = math.random(35, 54),
-        ['snikkel_candy'] = math.random(40, 50)
+        ['sandwich'] = { 35, 54 },
+        ['tosti'] = { 40, 50 },
+        ['twerks_candy'] = { 35, 54 },
+        ['snikkel_candy'] = { 40, 50 }
     },
     drink = { -- default drink items
-        ['water_bottle'] = math.random(35, 54),
-        ['kurkakola'] = math.random(35, 54),
-        ['coffee'] = math.random(40, 50)
+        ['water_bottle'] = { 35, 54 },
+        ['kurkakola'] = { 35, 54 },
+        ['coffee'] = { 40, 50 }
     },
     alcohol = { -- default alcohol items
-        ['whiskey'] = math.random(20, 30),
-        ['beer'] = math.random(30, 40),
-        ['vodka'] = math.random(20, 40),
+        ['whiskey'] = { 20, 30 },
+        ['beer'] = { 30, 40 },
+        ['vodka'] = { 20, 40 },
     },
     custom = { -- put any custom items here
         -- ['newitem'] = {
@@ -127,9 +142,9 @@ Config.Consumables = {
         --         coords = false, -- vector 3 format
         --         rotation = false, -- vector 3 format
         --     },
-        --     replenish = {'''
+        --     replenish = {
         --         type = 'Hunger', -- replenish type 'Hunger'/'Thirst' / false
-        --         replenish = math.random(20, 40),
+        --         replenish = { 20, 40 }, -- a random amount in this range
         --         isAlcohol = false, -- if you want it to add alcohol count
         --         event = false, -- 'eventname' if you want it to trigger an outside event on use useful for drugs
         --         server = false -- if the event above is a server event

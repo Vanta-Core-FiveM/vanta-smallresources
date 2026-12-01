@@ -1,279 +1,124 @@
-local seatbeltOn = false
+-- Crash ejection and the race harness.
+--
+-- The seatbelt itself is vanta-hud's (Config.Seatbelt.UseHud): this file reads it from there. Without
+-- vanta-hud, set UseHud = false and the seatbelt key below is used instead.
+--
+-- In a hard crash an unbelted player can fly out; a belted one only in a very hard crash; one in a race
+-- harness never does, but each crash wears the harness down (counted on the server).
+
+local NO_BELT = { [8] = true, [13] = true, [14] = true } -- motorcycles, cycles, boats
+local ownBelt = false
 local harnessOn = false
-local harnessHp = Config.HarnessUses
-local handbrake = 0
-local sleep = 0
-local harnessData = {}
-local newVehBodyHealth = 0
-local currVehBodyHealth = 0
-local frameBodyChange = 0
-local lastFrameVehSpeed = 0
-local lastFrameVehSpeed2 = 0
-local thisFrameVehSpeed = 0
-local tick = 0
-local damageDone = false
-local modifierDensity = true
-local lastVeh = nil
-local veloc
 
--- Functions
+local function hudBelt()
+    return Config.Seatbelt.UseHud and GetResourceState('vanta-hud') == 'started'
+end
 
-local function ejectFromVehicle()
+local function isBelted()
+    if hudBelt() then return exports['vanta-hud']:IsSeatbeltOn() end
+    return ownBelt
+end
+
+local function setOwnBelt(on)
+    ownBelt = on
+    SetPedConfigFlag(PlayerPedId(), 32, not on) -- 32: can fly through the windscreen
+    TriggerEvent('vanta-hud:client:SetSeatbelt', on) -- keeps a HUD's belt icon in step
+    TriggerServerEvent('InteractSound_SV:PlayWithinDistance', 5.0, on and 'carbuckle' or 'carunbuckle', 0.25)
+end
+
+local function setHarness(on, uses)
+    harnessOn = on
+    if on and hudBelt() then TriggerEvent('vanta-hud:client:SetSeatbelt', true) end
+    TriggerEvent('hud:client:UpdateHarness', on and uses or 0)
+end
+
+RegisterNetEvent('vanta-smallresources:client:Harness', setHarness)
+
+local function ejectFromVehicle(vehicle, velocity)
     local ped = PlayerPedId()
-    local veh = GetVehiclePedIsIn(ped, false)
-    local coords = GetOffsetFromEntityInWorldCoords(veh, 1.0, 0.0, 1.0)
-    SetEntityCoords(ped, coords.x, coords.y, coords.z)
+    local coords = GetOffsetFromEntityInWorldCoords(vehicle, 1.0, 0.0, 1.0)
+    SetEntityCoords(ped, coords.x, coords.y, coords.z, false, false, false, false)
     Wait(1)
-    SetPedToRagdoll(ped, 5511, 5511, 0, 0, 0, 0)
-    SetEntityVelocity(ped, veloc.x * 4, veloc.y * 4, veloc.z * 4)
-    local ejectSpeed = math.ceil(GetEntitySpeed(ped) * 8)
-    if GetEntityHealth(ped) - ejectSpeed > 0 then
-        SetEntityHealth(ped, GetEntityHealth(ped) - ejectSpeed)
-    elseif GetEntityHealth(ped) ~= 0 then
-        SetEntityHealth(ped, 0)
+    SetPedToRagdoll(ped, 5511, 5511, 0, false, false, false)
+    SetEntityVelocity(ped, velocity.x * 4, velocity.y * 4, velocity.z * 4)
+    local damage = math.ceil(GetEntitySpeed(ped) * 8)
+    SetEntityHealth(ped, math.max(0, GetEntityHealth(ped) - damage))
+end
+
+--- What happens in a crash at `speed` km/h.
+local function onCrash(vehicle, speed, velocity)
+    if NO_BELT[GetVehicleClass(vehicle)] then return end
+    local belted = isBelted()
+    local roll = math.random(math.ceil(speed))
+    local throw
+    if harnessOn then
+        throw = false
+        TriggerServerEvent('vanta-smallresources:server:HarnessHit')
+    elseif belted then
+        throw = speed > 150 and roll > 150
+    else
+        throw = roll > 60
+    end
+    if throw then ejectFromVehicle(vehicle, velocity) end
+end
+
+-- Crash detection: a big drop in speed with body damage, checked every frame while moving fast
+local function watchCrashes(vehicle)
+    local lastSpeed, lastBody, velocity = 0.0, GetVehicleBodyHealth(vehicle), vector3(0, 0, 0)
+    local cooldownUntil = 0
+    while GetVehiclePedIsIn(PlayerPedId(), false) == vehicle do
+        local speed = GetEntitySpeed(vehicle) * 3.6
+        local body = GetVehicleBodyHealth(vehicle)
+        local now = GetGameTimer()
+        if now > cooldownUntil and lastSpeed > 110 and speed < lastSpeed * 0.75 and lastBody - body > 0 then
+            cooldownUntil = now + 2000
+            SetVehicleEngineOn(vehicle, false, true, true)
+            onCrash(vehicle, lastSpeed, velocity)
+        elseif body < 350.0 and lastBody >= 350.0 then
+            SetVehicleEngineOn(vehicle, false, true, true) -- badly damaged: stalls
+        end
+        lastSpeed, lastBody, velocity = speed, body, GetEntityVelocity(vehicle)
+        Wait(speed > 60 and 0 or 100)
     end
 end
 
-local function toggleSeatbelt()
-    seatbeltOn = not seatbeltOn
-    SeatBeltLoop()
-    TriggerEvent('seatbelt:client:ToggleSeatbelt', seatbeltOn)
-    TriggerServerEvent('InteractSound_SV:PlayWithinDistance', 5.0, seatbeltOn and 'carbuckle' or 'carunbuckle', 0.25)
-end
+Small.OnVehicle('enter', function(vehicle)
+    SetPedHelmet(PlayerPedId(), false)
+    watchCrashes(vehicle)
+end)
 
-local function toggleHarness()
-    harnessOn = not harnessOn
-    if not harnessOn then return end
-    toggleSeatbelt()
-end
+Small.OnVehicle('leave', function()
+    SetPedHelmet(PlayerPedId(), true)
+    if ownBelt then setOwnBelt(false) end
+    if harnessOn then
+        setHarness(false)
+        TriggerServerEvent('vanta-smallresources:server:HarnessOff')
+    end
+end)
 
-local function resetHandBrake()
-    if handbrake <= 0 then return end
-    handbrake -= 1
-end
+-- Own seatbelt key, only without vanta-hud's
+if not Config.Seatbelt.UseHud then
+    RegisterCommand('toggleseatbelt', function()
+        local ped = PlayerPedId()
+        if not IsPedInAnyVehicle(ped, false) or IsPauseMenuActive() then return end
+        if NO_BELT[GetVehicleClass(GetVehiclePedIsUsing(ped))] or harnessOn then return end
+        setOwnBelt(not ownBelt)
+    end, false)
+    RegisterKeyMapping('toggleseatbelt', 'Toggle Seatbelt', 'keyboard', Config.Seatbelt.key)
 
-function SeatBeltLoop()
+    -- while buckled, the exit key does nothing
     CreateThread(function()
         while true do
-            sleep = 0
-            if seatbeltOn or harnessOn then
+            if ownBelt or harnessOn then
                 DisableControlAction(0, 75, true)
                 DisableControlAction(27, 75, true)
+                Wait(0)
+            else
+                Wait(250)
             end
-            if not IsPedInAnyVehicle(PlayerPedId(), false) then
-                seatbeltOn = false
-                harnessOn = false
-                TriggerEvent('seatbelt:client:ToggleSeatbelt', seatbeltOn)
-                break
-            end
-            if not seatbeltOn and not harnessOn then break end
-            Wait(sleep)
         end
     end)
 end
 
--- Export
-
----Checks whether you have the harness on or not
----@return boolean
-local function hasHarness()
-    return harnessOn
-end
-
-exports('HasHarness', hasHarness)
-
----Checks whether the player has their seatbelt on or not
----@return boolean
-local function hasSeatbeltOn()
-    return seatbeltOn
-end
-
-exports('HasSeatbeltOn', hasSeatbeltOn)
-
--- Ejection Logic
-
-RegisterNetEvent('QBCore:Client:EnteredVehicle', function()
-    local ped = PlayerPedId()
-    while IsPedInAnyVehicle(ped, false) do
-        Wait(0)
-        local currVehicle = GetVehiclePedIsIn(ped, false)
-        if currVehicle and currVehicle ~= false and currVehicle ~= 0 then
-            SetPedHelmet(ped, false)
-            lastVeh = GetVehiclePedIsIn(ped, false)
-            if GetVehicleEngineHealth(currVehicle) < 0.0 then
-                SetVehicleEngineHealth(currVehicle, 0.0)
-            end
-            if (GetVehicleHandbrake(currVehicle) or (GetVehicleSteeringAngle(currVehicle)) > 25.0 or (GetVehicleSteeringAngle(currVehicle)) < -25.0) then
-                if handbrake == 0 then
-                    handbrake = 100
-                    resetHandBrake()
-                else
-                    handbrake = 100
-                end
-            end
-
-            thisFrameVehSpeed = GetEntitySpeed(currVehicle) * 3.6
-            currVehBodyHealth = GetVehicleBodyHealth(currVehicle)
-            if currVehBodyHealth == 1000 and frameBodyChange ~= 0 then
-                frameBodyChange = 0
-            end
-            if frameBodyChange ~= 0 then
-                if lastFrameVehSpeed > 110 and thisFrameVehSpeed < (lastFrameVehSpeed * 0.75) and not damageDone then
-                    if frameBodyChange > 18.0 then
-                        if not seatbeltOn and not IsThisModelABike(currVehicle) then
-                            if math.random(math.ceil(lastFrameVehSpeed)) > 60 then
-                                if not harnessOn then
-                                    ejectFromVehicle()
-                                else
-                                    harnessHp -= 1
-                                    TriggerServerEvent('seatbelt:DoHarnessDamage', harnessHp, harnessData)
-                                end
-                            end
-                        elseif (seatbeltOn or harnessOn) and not IsThisModelABike(currVehicle) then
-                            if lastFrameVehSpeed > 150 then
-                                if math.random(math.ceil(lastFrameVehSpeed)) > 150 then
-                                    if not harnessOn then
-                                        ejectFromVehicle()
-                                    else
-                                        harnessHp -= 1
-                                        TriggerServerEvent('seatbelt:DoHarnessDamage', harnessHp, harnessData)
-                                    end
-                                end
-                            end
-                        end
-                    else
-                        if not seatbeltOn and not IsThisModelABike(currVehicle) then
-                            if math.random(math.ceil(lastFrameVehSpeed)) > 60 then
-                                if not harnessOn then
-                                    ejectFromVehicle()
-                                else
-                                    harnessHp -= 1
-                                    TriggerServerEvent('seatbelt:DoHarnessDamage', harnessHp, harnessData)
-                                end
-                            end
-                        elseif (seatbeltOn or harnessOn) and not IsThisModelABike(currVehicle) then
-                            if lastFrameVehSpeed > 120 then
-                                if math.random(math.ceil(lastFrameVehSpeed)) > 200 then
-                                    if not harnessOn then
-                                        ejectFromVehicle()
-                                    else
-                                        harnessHp -= 1
-                                        TriggerServerEvent('seatbelt:DoHarnessDamage', harnessHp, harnessData)
-                                    end
-                                end
-                            end
-                        end
-                    end
-                    damageDone = true
-                    SetVehicleEngineOn(currVehicle, false, true, true)
-                end
-                if currVehBodyHealth < 350.0 and not damageDone then
-                    damageDone = true
-                    SetVehicleEngineOn(currVehicle, false, true, true)
-                    Wait(1000)
-                end
-            end
-            if lastFrameVehSpeed < 100 then
-                Wait(100)
-                tick = 0
-            end
-            frameBodyChange = newVehBodyHealth - currVehBodyHealth
-            if tick > 0 then
-                tick -= 1
-                if tick == 1 then
-                    lastFrameVehSpeed = GetEntitySpeed(currVehicle) * 3.6
-                end
-            else
-                if damageDone then
-                    damageDone = false
-                    frameBodyChange = 0
-                    lastFrameVehSpeed = GetEntitySpeed(currVehicle) * 3.6
-                end
-                lastFrameVehSpeed2 = GetEntitySpeed(currVehicle) * 3.6
-                if lastFrameVehSpeed2 > lastFrameVehSpeed then
-                    lastFrameVehSpeed = GetEntitySpeed(currVehicle) * 3.6
-                end
-                if lastFrameVehSpeed2 < lastFrameVehSpeed then
-                    tick = 25
-                end
-            end
-            if tick < 0 then
-                tick = 0
-            end
-            newVehBodyHealth = GetVehicleBodyHealth(currVehicle)
-            if not modifierDensity then
-                modifierDensity = true
-            end
-            veloc = GetEntityVelocity(currVehicle)
-        else
-            if lastVeh then
-                SetPedHelmet(ped, true)
-                Wait(200)
-                newVehBodyHealth = GetVehicleBodyHealth(lastVeh)
-                if not damageDone and newVehBodyHealth < currVehBodyHealth then
-                    damageDone = true
-                    SetVehicleEngineOn(lastVeh, false, true, true)
-                    Wait(1000)
-                end
-                lastVeh = nil
-            end
-            lastFrameVehSpeed2 = 0
-            lastFrameVehSpeed = 0
-            newVehBodyHealth = 0
-            currVehBodyHealth = 0
-            frameBodyChange = 0
-            Wait(2000)
-            break
-        end
-    end
-end)
-
--- Events
-
-RegisterNetEvent('seatbelt:client:UseHarness', function(ItemData) -- On Item Use (registered server side)
-    local ped = PlayerPedId()
-    local inVeh = IsPedInAnyVehicle(ped, false)
-    local class = GetVehicleClass(GetVehiclePedIsUsing(ped))
-    if inVeh and class ~= 8 and class ~= 13 and class ~= 14 then
-        if not harnessOn then
-            LocalPlayer.state:set('inv_busy', true, true)
-            QBCore.Functions.Progressbar('harness_equip', Lang:t('seatbelt.use_harness_progress'), 5000, false, true, {
-                disableMovement = false,
-                disableCarMovement = false,
-                disableMouse = false,
-                disableCombat = true,
-            }, {}, {}, {}, function()
-                LocalPlayer.state:set('inv_busy', false, true)
-                toggleHarness()
-                TriggerServerEvent('equip:harness', ItemData)
-            end)
-            harnessHp = ItemData.info.uses
-            harnessData = ItemData
-            TriggerEvent('hud:client:UpdateHarness', harnessHp)
-        else
-            LocalPlayer.state:set('inv_busy', true, true)
-            QBCore.Functions.Progressbar('harness_equip', Lang:t('seatbelt.remove_harness_progress'), 5000, false, true, {
-                disableMovement = false,
-                disableCarMovement = false,
-                disableMouse = false,
-                disableCombat = true,
-            }, {}, {}, {}, function()
-                LocalPlayer.state:set('inv_busy', false, true)
-                toggleHarness()
-            end)
-        end
-    else
-        QBCore.Functions.Notify(Lang:t('seatbelt.no_car'), 'error')
-    end
-end)
-
--- Register Key
-
-RegisterCommand('toggleseatbelt', function()
-    if not IsPedInAnyVehicle(PlayerPedId(), false) or IsPauseMenuActive() then return end
-    local class = GetVehicleClass(GetVehiclePedIsUsing(PlayerPedId()))
-    if class == 8 or class == 13 or class == 14 then return end
-    toggleSeatbelt()
-end, false)
-
-RegisterKeyMapping('toggleseatbelt', 'Toggle Seatbelt', 'keyboard', 'B')
+exports('HasHarness', function() return harnessOn end)
+exports('HasSeatbeltOn', function() return isBelted() or harnessOn end)

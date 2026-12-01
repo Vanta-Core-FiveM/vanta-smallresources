@@ -1,3 +1,5 @@
+-- Discord / FiveManage logging. Put your Discord webhook URLs below (this file only runs on the server).
+
 local Webhooks = {
     ['default'] = '',
     ['testwebhook'] = '',
@@ -52,95 +54,84 @@ local colors = { -- https://www.spycolor.com/
     ['lightgreen'] = 65309,
 }
 
-local logQueue = {}
+-- Discord rate-limits webhooks, so embeds are queued and sent in batches of up to 10:
+-- as soon as 10 are waiting, or once a minute.
+local logQueue = {} -- [webhook url] = { embeds = {}, tag = boolean }
 
-RegisterNetEvent('qb-log:server:CreateLog', function(name, title, color, message, tagEveryone, imageUrl)
-    local tag = tagEveryone or false
+local function flush(webhook)
+    local queue = logQueue[webhook]
+    if not queue or #queue.embeds == 0 then return end
+    logQueue[webhook] = nil
+    local postData = { username = 'Vanta Logs', embeds = queue.embeds }
+    if queue.tag then postData.content = '@everyone' end
+    PerformHttpRequest(webhook, function() end, 'POST', json.encode(postData), { ['Content-Type'] = 'application/json' })
+end
 
+--- @param name string webhook name from the table above
+--- @param title string
+--- @param color string colour name from the table above
+--- @param message string
+--- @param tagEveryone boolean|nil
+--- @param imageUrl string|nil
+--- @param src number|nil player the log is about (FiveManage metadata)
+local function createLog(name, title, color, message, tagEveryone, imageUrl, src)
     if Config.Logging == 'discord' then
         if not Webhooks[name] then
-            print('Tried to call a log that isn\'t configured with the name of ' .. name)
+            print(('Tried to call a log that isn\'t configured with the name of %s'):format(name))
             return
         end
-        local webHook = Webhooks[name] ~= '' and Webhooks[name] or Webhooks['default']
-        local embedData = {
-            {
-                ['title'] = title,
-                ['color'] = colors[color] or colors['default'],
-                ['footer'] = {
-                    ['text'] = os.date('%c'),
-                },
-                ['description'] = message,
-                ['author'] = {
-                    ['name'] = 'QBCore Logs',
-                    ['icon_url'] = 'https://raw.githubusercontent.com/GhzGarage/qb-media-kit/main/Display%20Pictures/Logo%20-%20Display%20Picture%20-%20Stylized%20-%20Red.png',
-                },
-                ['image'] = imageUrl and imageUrl ~= '' and { ['url'] = imageUrl } or nil,
-            }
+        local webhook = Webhooks[name] ~= '' and Webhooks[name] or Webhooks['default']
+        if webhook == '' then return end -- no webhook set up: nothing to send to
+        local queue = logQueue[webhook] or { embeds = {}, tag = false }
+        queue.embeds[#queue.embeds + 1] = {
+            title = title,
+            color = colors[color] or colors['default'],
+            footer = { text = os.date('%c') },
+            description = message,
+            author = { name = 'Vanta Logs' },
+            image = imageUrl and imageUrl ~= '' and { url = imageUrl } or nil,
         }
-
-        if not logQueue[name] then logQueue[name] = {} end
-        logQueue[name][#logQueue[name] + 1] = { webhook = webHook, data = embedData }
-
-        if #logQueue[name] >= 10 then
-            local postData = { username = 'QB Logs', embeds = {} }
-
-            if tag then
-                postData.content = '@everyone'
-            end
-
-            for i = 1, #logQueue[name] do postData.embeds[#postData.embeds + 1] = logQueue[name][i].data[1] end
-            PerformHttpRequest(logQueue[name][1].webhook, function() end, 'POST', json.encode(postData), { ['Content-Type'] = 'application/json' })
-            logQueue[name] = {}
-        end
+        queue.tag = queue.tag or tagEveryone == true
+        logQueue[webhook] = queue
+        if #queue.embeds >= 10 then flush(webhook) end
     elseif Config.Logging == 'fivemanage' then
-        local FiveManageAPIKey = GetConvar('FIVEMANAGE_LOGS_API_KEY', 'false')
-        if FiveManageAPIKey == 'false' then
+        local apiKey = GetConvar('FIVEMANAGE_LOGS_API_KEY', 'false')
+        if apiKey == 'false' then
             print('You need to set the FiveManage API key in your server.cfg')
             return
         end
-        local extraData = {
-            level = tagEveryone and 'warn' or 'info', -- info, warn, error or debug
-            message = title,                          -- any string
-            metadata = {                              -- a table or object with any properties you want
-                description = message,
-                playerId = source,
-                playerLicense = GetPlayerIdentifierByType(source, 'license'),
-                playerDiscord = GetPlayerIdentifierByType(source, 'discord')
-            },
+        local metadata = { description = message }
+        if src and GetPlayerName(src) then
+            metadata.playerId = src
+            metadata.playerLicense = GetPlayerIdentifierByType(src, 'license')
+            metadata.playerDiscord = GetPlayerIdentifierByType(src, 'discord')
+        end
+        PerformHttpRequest('https://api.fivemanage.com/api/logs', function() end, 'POST', json.encode({
+            level = tagEveryone and 'warn' or 'info',
+            message = title,
+            metadata = metadata,
             resource = GetInvokingResource(),
-        }
-        PerformHttpRequest('https://api.fivemanage.com/api/logs', function(statusCode, response, headers)
-            -- Uncomment the following line to enable debugging
-            -- print(statusCode, response, json.encode(headers))
-        end, 'POST', json.encode(extraData), {
-            ['Authorization'] = FiveManageAPIKey,
+        }), {
+            ['Authorization'] = apiKey,
             ['Content-Type'] = 'application/json',
         })
     end
-end)
+end
 
-Citizen.CreateThread(function()
-    local timer = 0
+-- Server-side only. These used to be net events, so any client could post to your log channels
+-- (and @everyone). Server code triggers them with TriggerEvent, as vanta-core does.
+AddEventHandler('vanta-log:server:CreateLog', createLog)
+AddEventHandler('qb-log:server:CreateLog', createLog)
+exports('CreateLog', createLog)
+
+CreateThread(function()
     while true do
-        Wait(1000)
-        timer = timer + 1
-        if timer >= 60 then -- If 60 seconds have passed, post the logs
-            timer = 0
-            for name, queue in pairs(logQueue) do
-                if #queue > 0 then
-                    local postData = { username = 'QB Logs', embeds = {} }
-                    for i = 1, #queue do
-                        postData.embeds[#postData.embeds + 1] = queue[i].data[1]
-                    end
-                    PerformHttpRequest(queue[1].webhook, function() end, 'POST', json.encode(postData), { ['Content-Type'] = 'application/json' })
-                    logQueue[name] = {}
-                end
-            end
-        end
+        Wait(60000)
+        for webhook in pairs(logQueue) do flush(webhook) end
     end
 end)
 
-QBCore.Commands.Add('testwebhook', 'Test Your Discord Webhook For Logs (God Only)', {}, false, function()
-    TriggerEvent('qb-log:server:CreateLog', 'testwebhook', 'Test Webhook', 'default', 'Webhook setup successfully')
+Core.Commands.Add('testwebhook', Lang:t('commands.testwebhook'), {}, false, function()
+    createLog('testwebhook', 'Test Webhook', 'default', 'Webhook setup successfully')
+    for webhook in pairs(logQueue) do flush(webhook) end
 end, 'god')

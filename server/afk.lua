@@ -1,7 +1,7 @@
-RegisterNetEvent('KickForAFK', function()
+RegisterNetEvent('vanta-smallresources:server:KickForAFK', function()
     DropPlayer(source, Lang:t('afk.kick_message'))
 end)
 
-QBCore.Functions.CreateCallback('qb-afkkick:server:GetPermissions', function(source, cb)
-    cb(QBCore.Functions.GetPermission(source))
+Core.Functions.CreateCallback('vanta-smallresources:server:GetPermissions', function(source, cb)
+    cb(Core.Functions.GetPermission(source))
 end)

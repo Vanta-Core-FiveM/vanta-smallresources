@@ -8,6 +8,8 @@ local Translations = {
     wash = {
         in_progress = "Vehicle is being washed...",
         wash_vehicle = "[E] Wash Vehicle",
+        blip = "Hands Free Carwash",
+        not_enough_money = "You don't have enough money",
         wash_vehicle_target = "Wash Vehicle",
         dirty = "The vehicle isn't dirty",
         cancel = "Washing canceled..."
@@ -30,7 +32,9 @@ local Translations = {
         armor_progress = "Putting on the body armour...",
         heavy_armor_progress = "Putting on body armour...",
         remove_armor_progress = "Removing the body armour...",
-        canceled = "Canceled..."
+        canceled = "Canceled...",
+        busy = "You are already doing something",
+        police_only = "For police officers only"
     },
     cruise = {
         unavailable = "Cruise control unavailable",
@@ -57,8 +61,18 @@ local Translations = {
     teleport = {
         teleport_default = 'Use Elevator'
     },
+    progress = {
+        cancel_hint = "[X] Cancel",
+    },
+    commands = {
+        id = "Check your ID #",
+        resetarmor = "Take off your heavy vest (police only)",
+        resetparachute = "Pack your parachute back up",
+        testwebhook = "Test your Discord log webhook (god only)",
+    },
     pushcar = {
         stop_push = "[E] Stop Pushing",
+        push = "Push Vehicle",
         notDamaged = "The vehicle isn't damaged enough to push!",
     }
 }

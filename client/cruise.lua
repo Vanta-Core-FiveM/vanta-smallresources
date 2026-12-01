@@ -1,89 +1,57 @@
-local vehicleClasses = {
-    [0] = true,
-    [1] = true,
-    [2] = true,
-    [3] = true,
-    [4] = true,
-    [5] = true,
-    [6] = true,
-    [7] = true,
-    [8] = true,
-    [9] = true,
-    [10] = true,
-    [11] = true,
-    [12] = true,
-    [13] = false,
-    [14] = false,
-    [15] = false,
-    [16] = false,
-    [17] = true,
-    [18] = true,
-    [19] = true,
-    [20] = true,
-    [21] = false
-}
+-- Cruise control. Off by default (Config.Cruise.enabled): vanta-hud has its own.
+if not Config.Cruise.enabled then return end
 
-local function triggerCruiseControl(veh)
-    local ped = PlayerPedId()
-    if IsPedInAnyVehicle(ped, false) then
-        local speed = GetEntitySpeed(veh)
-        if speed > 0 and GetVehicleCurrentGear(veh) > 0 then
-            speed = GetEntitySpeed(veh)
-            local isTurningOrHandbraking = IsControlPressed(2, 76) or IsControlPressed(2, 63) or IsControlPressed(2, 64)
-            if GetResourceState('qb-fuel') == 'started' then
-                if exports['qb-fuel']:GetFuel(veh) <= 10 then
-                    QBCore.Functions.Notify(Lang:t('cruise.not_Enough_Fuel'), 'error')
-                    return
-                end
-            end
-            if GetResourceState('LegacyFuel') == 'started' then
-                if exports['LegacyFuel']:GetFuel(veh) <= 10 then
-                    QBCore.Functions.Notify(Lang:t('cruise.not_Enough_Fuel'), 'error')
-                    return
-                end
-            end
-            TriggerEvent('seatbelt:client:ToggleCruise', true)
-            QBCore.Functions.Notify(Lang:t('cruise.activated'))
-            CreateThread(function()
-                while speed > 0 and GetPedInVehicleSeat(veh, -1) == ped do
-                    Wait(0)
-                    if not isTurningOrHandbraking and GetEntitySpeed(veh) < speed - 1.5 then
-                        speed = 0
-                        TriggerEvent('seatbelt:client:ToggleCruise', false)
-                        QBCore.Functions.Notify(Lang:t('cruise.deactivated'), 'error')
-                        Wait(2000)
-                        break
-                    end
+local NO_CRUISE = { [13] = true, [14] = true, [15] = true, [16] = true, [21] = true } -- cycles, boats, helicopters, planes, trains
+local active = false
 
-                    if not isTurningOrHandbraking and IsVehicleOnAllWheels(veh) and GetEntitySpeed(veh) < speed then
-                        SetVehicleForwardSpeed(veh, speed)
-                    end
-
-                    if IsControlJustPressed(1, 246) then
-                        speed = GetEntitySpeed(veh)
-                    end
-
-                    if IsControlJustPressed(2, 72) then
-                        speed = 0
-                        TriggerEvent('seatbelt:client:ToggleCruise', false)
-                        QBCore.Functions.Notify(Lang:t('cruise.deactivated'), 'error')
-                        Wait(2000)
-                        break
-                    end
-                end
-            end)
+local function fuelOf(vehicle)
+    for _, resource in ipairs({ 'LegacyFuel', 'qb-fuel', 'cdn-fuel', 'ps-fuel' }) do
+        if GetResourceState(resource) == 'started' then
+            local ok, fuel = pcall(function() return exports[resource]:GetFuel(vehicle) end)
+            if ok and fuel then return fuel end
         end
     end
+    return GetVehicleFuelLevel(vehicle)
+end
+
+local function stop()
+    active = false
+    TriggerEvent('seatbelt:client:ToggleCruise', false)
+    Small.Notify(Lang:t('cruise.deactivated'), 'error')
+end
+
+local function start(vehicle)
+    local ped = PlayerPedId()
+    local speed = GetEntitySpeed(vehicle)
+    if speed <= 0 or GetVehicleCurrentGear(vehicle) <= 0 then return end
+    if fuelOf(vehicle) <= 10 then return Small.Notify(Lang:t('cruise.not_Enough_Fuel'), 'error') end
+    active = true
+    TriggerEvent('seatbelt:client:ToggleCruise', true)
+    Small.Notify(Lang:t('cruise.activated'))
+    CreateThread(function()
+        while active and GetPedInVehicleSeat(vehicle, -1) == ped do
+            -- checked every frame (the old version only checked once, when cruise was switched on)
+            local turning = IsControlPressed(2, 76) or IsControlPressed(2, 63) or IsControlPressed(2, 64)
+            local current = GetEntitySpeed(vehicle)
+            if IsControlJustPressed(2, 72) or (not turning and current < speed - 1.5) then
+                stop() -- braking, or slowed down by hitting something
+                break
+            end
+            if IsControlJustPressed(1, 246) then speed = current end -- Y while cruising: keep the new speed
+            if not turning and IsVehicleOnAllWheels(vehicle) and current < speed then
+                SetVehicleForwardSpeed(vehicle, speed)
+            end
+            Wait(0)
+        end
+        active = false
+    end)
 end
 
 RegisterCommand('togglecruise', function()
     local ped = PlayerPedId()
-    local veh = GetVehiclePedIsIn(ped, false)
-    local driver = GetPedInVehicleSeat(veh, -1)
-    local vehClass = GetVehicleClass(veh)
-    if ped == driver and vehicleClasses[vehClass] then
-        triggerCruiseControl(veh)
-    end
+    local vehicle = GetVehiclePedIsIn(ped, false)
+    if vehicle == 0 or GetPedInVehicleSeat(vehicle, -1) ~= ped or NO_CRUISE[GetVehicleClass(vehicle)] then return end
+    if active then stop() else start(vehicle) end
 end, false)
 
-RegisterKeyMapping('togglecruise', 'Toggle Cruise Control', 'keyboard', 'Y')
+RegisterKeyMapping('togglecruise', 'Toggle Cruise Control', 'keyboard', Config.Cruise.key)

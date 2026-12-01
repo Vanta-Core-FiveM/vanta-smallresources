@@ -1,21 +1,26 @@
 local handsUp = false
+local DICT = 'missminuteman_1ig_2'
+
+local function isHandcuffed()
+    if Core.Functions.GetPlayerData().metadata.ishandcuffed then return true end
+    if GetResourceState('qb-policejob') == 'started' then
+        local ok, cuffed = pcall(function() return exports['qb-policejob']:IsHandcuffed() end)
+        return ok and cuffed or false
+    end
+    return false
+end
 
 RegisterCommand(Config.HandsUp.command, function()
     local ped = PlayerPedId()
-    if not HasAnimDictLoaded('missminuteman_1ig_2') then
-        RequestAnimDict('missminuteman_1ig_2')
-        while not HasAnimDictLoaded('missminuteman_1ig_2') do
-            Wait(10)
-        end
-    end
+    if not handsUp and (isHandcuffed() or IsPedInAnyVehicle(ped, false)) then return end
     handsUp = not handsUp
-    if exports['qb-policejob']:IsHandcuffed() then return end
     if handsUp then
-        TaskPlayAnim(ped, 'missminuteman_1ig_2', 'handsup_base', 8.0, 8.0, -1, 50, 0, false, false, false)
-        exports['qb-smallresources']:addDisableControls(Config.HandsUp.controls)
+        if not Small.LoadAnimDict(DICT) then handsUp = false return end
+        TaskPlayAnim(ped, DICT, 'handsup_base', 8.0, 8.0, -1, 50, 0, false, false, false)
+        exports[GetCurrentResourceName()]:addDisableControls(Config.HandsUp.controls)
     else
-        ClearPedTasks(ped)
-        exports['qb-smallresources']:removeDisableControls(Config.HandsUp.controls)
+        StopAnimTask(ped, DICT, 'handsup_base', 1.0)
+        exports[GetCurrentResourceName()]:removeDisableControls(Config.HandsUp.controls)
     end
 end, false)
 

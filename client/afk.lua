@@ -1,72 +1,59 @@
+-- Kicks players who haven't moved for Config.AFK.secondsUntilKick. Staff in Config.AFK.ignoredGroups are exempt.
+
 local isLoggedIn = LocalPlayer.state.isLoggedIn
-local checkUser = true
-local prevPos, time = nil, nil
-local timeMinutes = {
-    ['900'] = 'minutes',
-    ['600'] = 'minutes',
-    ['300'] = 'minutes',
-    ['150'] = 'minutes',
-    ['60'] = 'minutes',
-    ['30'] = 'seconds',
-    ['20'] = 'seconds',
-    ['10'] = 'seconds',
-}
+local exempt = false
+local prevPos, timeLeft = nil, nil
+
+-- seconds left at which the player is warned
+local WARN_AT = { [900] = true, [600] = true, [300] = true, [150] = true, [60] = true, [30] = true, [20] = true, [10] = true }
 
 local function updatePermissionLevel()
-    QBCore.Functions.TriggerCallback('qb-afkkick:server:GetPermissions', function(userGroups)
-        for k in pairs(userGroups) do
-            if Config.AFK.ignoredGroups[k] then
-                checkUser = false
+    Core.Functions.TriggerCallback('vanta-smallresources:server:GetPermissions', function(groups)
+        exempt = false
+        for group in pairs(groups or {}) do
+            if Config.AFK.ignoredGroups[group] then
+                exempt = true
                 break
             end
-            checkUser = true
         end
     end)
 end
 
-RegisterNetEvent('QBCore:Client:OnPlayerLoaded', function()
+RegisterNetEvent('Vanta:Client:OnPlayerLoaded', function()
     updatePermissionLevel()
     isLoggedIn = true
 end)
 
-RegisterNetEvent('QBCore:Client:OnPlayerUnload', function()
+RegisterNetEvent('Vanta:Client:OnPlayerUnload', function()
     isLoggedIn = false
 end)
 
-RegisterNetEvent('QBCore:Client:OnPermissionUpdate', function()
-    updatePermissionLevel()
-end)
+RegisterNetEvent('Vanta:Client:OnPermissionUpdate', updatePermissionLevel)
+
+if isLoggedIn then updatePermissionLevel() end
 
 CreateThread(function()
     while true do
         Wait(10000)
-        local ped = PlayerPedId()
-        if isLoggedIn == true or Config.AFK.kickInCharMenu == true then
-            if checkUser then
-                local currPos = GetEntityCoords(ped, true)
-                if prevPos then
-                    if currPos == prevPos then
-                        if time then
-                            if time > 0 then
-                                local _type = timeMinutes[tostring(time)]
-                                if _type == 'minutes' then
-                                    QBCore.Functions.Notify(Lang:t('afk.will_kick') .. math.ceil(time / 60) .. Lang:t('afk.time_minutes'), 'error', 10000)
-                                elseif _type == 'seconds' then
-                                    QBCore.Functions.Notify(Lang:t('afk.will_kick') .. time .. Lang:t('afk.time_seconds'), 'error', 10000)
-                                end
-                                time -= 10
-                            else
-                                TriggerServerEvent('KickForAFK')
-                            end
-                        else
-                            time = Config.AFK.secondsUntilKick
-                        end
+        if (isLoggedIn or Config.AFK.kickInCharMenu) and not exempt then
+            local currPos = GetEntityCoords(PlayerPedId(), true)
+            if prevPos and #(currPos - prevPos) < 0.1 then
+                timeLeft = (timeLeft or Config.AFK.secondsUntilKick) - 10
+                if timeLeft <= 0 then
+                    TriggerServerEvent('vanta-smallresources:server:KickForAFK')
+                elseif WARN_AT[timeLeft] then
+                    if timeLeft >= 60 then
+                        Small.Notify(Lang:t('afk.will_kick') .. math.ceil(timeLeft / 60) .. Lang:t('afk.time_minutes'), 'error', 10000)
                     else
-                        time = Config.AFK.secondsUntilKick
+                        Small.Notify(Lang:t('afk.will_kick') .. timeLeft .. Lang:t('afk.time_seconds'), 'error', 10000)
                     end
                 end
-                prevPos = currPos
+            else
+                timeLeft = nil
             end
+            prevPos = currPos
+        else
+            prevPos, timeLeft = nil, nil
         end
     end
 end)

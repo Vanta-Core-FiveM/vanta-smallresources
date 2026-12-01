@@ -55,7 +55,7 @@ end
 
 --THREADS--
 
-function binocularLoop()
+local function binocularLoop()
     CreateThread(function()
         local ped = PlayerPedId()
 
@@ -82,7 +82,8 @@ function binocularLoop()
         PushScaleformMovieFunctionParameterInt(0) -- 0 for nothing, 1 for LSPD logo
         PopScaleformMovieFunctionVoid()
 
-        while binoculars and IsPedUsingScenario(ped, 'WORLD_HUMAN_BINOCULARS') do
+        local inVehicle = IsPedSittingInAnyVehicle(ped) -- no binoculars animation in a vehicle
+        while binoculars and (inVehicle or IsPedUsingScenario(ped, 'WORLD_HUMAN_BINOCULARS')) do
             if IsControlJustPressed(0, Config.Binoculars.storeBinocularsKey) then
                 binoculars = false
                 PlaySoundFrontend(-1, 'SELECT', 'HUD_FRONTEND_DEFAULT_SOUNDSET', false)

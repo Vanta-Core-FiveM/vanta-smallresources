@@ -1,25 +1,23 @@
-local entPoly = {}
+-- Removes the props in Config.Objects (barriers and the like) when the player comes near them.
 
-RegisterNetEvent('QBCore:Client:OnPlayerLoaded', function()
-    Wait(5000)
-    for _, v in pairs(Config.Objects) do
-        entPoly[#entPoly + 1] = BoxZone:Create(v.coords, v.length, v.width, { name = v.model, debugPoly = false, heading = 0 })
-    end
-
-    local entCombo = ComboZone:Create(entPoly, { name = 'entcombo', debugPoly = false })
-    entCombo:onPlayerInOut(function(isPointInside)
-        if isPointInside then
-            for _, v in pairs(Config.Objects) do
-                local model = v.model
-                if type(v.model) == 'string' then
-                    model = joaat(v.model)
-                end
-
-                local ent = GetClosestObjectOfType(v.coords.x, v.coords.y, v.coords.z, 2.0, model, false, false, false)
-                SetEntityAsMissionEntity(ent, true, true)
-                DeleteObject(ent)
-                SetEntityAsNoLongerNeeded(ent)
-            end
+local function removeObjects()
+    for _, v in ipairs(Config.Objects) do
+        local model = type(v.model) == 'string' and joaat(v.model) or v.model
+        local object = GetClosestObjectOfType(v.coords.x, v.coords.y, v.coords.z, 2.0, model, false, false, false)
+        if object ~= 0 then
+            SetEntityAsMissionEntity(object, true, true)
+            DeleteObject(object)
         end
-    end)
+    end
+end
+
+-- Zones are set up once (the old version added them again on every login)
+CreateThread(function()
+    for _, v in ipairs(Config.Objects) do
+        Zones.AddBox(v.coords, v.length, v.width, { heading = v.heading or 0.0 }, function()
+            -- props stream in a moment after you arrive; try again shortly
+            removeObjects()
+            SetTimeout(2000, removeObjects)
+        end)
+    end
 end)

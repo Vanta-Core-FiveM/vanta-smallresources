@@ -1,28 +1,27 @@
-local disableShuffle = true
+-- No seat shuffling: in the passenger seat you stay put when the driver's seat empties. /shuff moves over.
 
-RegisterNetEvent('QBCore:Client:EnteredVehicle', function(data)
+local allowShuffle = false
+
+Small.OnVehicle('enter', function(vehicle)
     local ped = PlayerPedId()
-    while IsPedInAnyVehicle(ped, false) do
-        local sleep = 100
-        if disableShuffle and GetPedInVehicleSeat(data.vehicle, 0) == ped and GetIsTaskActive(ped, 165) then
-            sleep = 0
-            SetPedIntoVehicle(ped, data.vehicle, 0)
+    while GetVehiclePedIsIn(ped, false) == vehicle do
+        if not allowShuffle and GetPedInVehicleSeat(vehicle, 0) == ped and GetIsTaskActive(ped, 165) then
+            SetPedIntoVehicle(ped, vehicle, 0)
             SetPedConfigFlag(ped, 184, true)
+            Wait(0)
+        else
+            Wait(100)
         end
-        Wait(sleep)
     end
 end)
 
 RegisterNetEvent('SeatShuffle', function()
     local ped = PlayerPedId()
-    if IsPedInAnyVehicle(ped, false) then
-        disableShuffle = false
-        SetPedConfigFlag(ped, 184, false)
-        Wait(3000)
-        disableShuffle = true
-    else
-        CancelEvent()
-    end
+    if not IsPedInAnyVehicle(ped, false) then return end
+    allowShuffle = true
+    SetPedConfigFlag(ped, 184, false)
+    Wait(3000)
+    allowShuffle = false
 end)
 
 RegisterCommand('shuff', function()
