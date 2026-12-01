@@ -18,7 +18,7 @@ Small gameplay features for [Vanta Core](https://github.com/Vanta-Core-FiveM/van
 ### Optional
 
 - [vanta-hud](https://github.com/Vanta-Core-FiveM/vanta-hud): seatbelt, cruise control, stress relief from food and joints
-- [vanta-target](https://github.com/Vanta-Core-FiveM/vanta-target): pushing vehicles, and carwashes with `setr UseTarget true`
+- [vanta-target](https://github.com/Vanta-Core-FiveM/vanta-target): pushing vehicles, carwashes and teleport pads (elevators, doors). Without it, or with `setr UseTarget false`, carwashes and pads use [E] prompts
 - progressbar: used for the progress bars when it's running. Without it, a built-in one shows the time left
   in the corner (X cancels)
 

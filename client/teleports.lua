@@ -1,4 +1,5 @@
--- Teleport pads (elevators, doors) from Config.Teleports. Standing on a pad shows a prompt and E goes to
+-- Teleport pads (elevators, doors) from Config.Teleports. With target, look at a pad and pick it; without,
+-- standing on a pad shows a prompt and E goes to
 -- the other pad of its group. In groups with more than two pads, E goes to each of the others in turn.
 -- No qb-menu needed.
 
@@ -51,25 +52,50 @@ local function promptLoop()
     end)
 end
 
+-- the pad's label without the "[E]" part, for target
+local function targetLabel(label)
+    local text = type(label) == 'string' and label:gsub('^%s*%[E%]%s*%-?%s*', '') or ''
+    return text ~= '' and text or Lang:t('teleport.teleport_default')
+end
+
 CreateThread(function()
+    if Config.UseTarget then while GetResourceState('vanta-target') ~= 'started' do Wait(100) end end -- target points need it running
     for group, pads in pairs(Config.Teleports) do
         for pad, v in pairs(pads) do
             local portal = v.poly
-            Zones.AddBox(portal.coords, portal.length, portal.width, {
-                heading = portal.heading,
-                minZ = portal.coords.z - 5,
-                maxZ = portal.coords.z + 5,
-            }, function()
-                local wasIdle = current == nil
-                current = { group = group, pad = pad }
-                exports['vanta-core']:DrawText(v.label or ('[E] ' .. Lang:t('teleport.teleport_default')), 'left')
-                if wasIdle then promptLoop() end
-            end, function()
-                if current and current.group == group and current.pad == pad then
-                    current = nil
-                    exports['vanta-core']:HideText()
-                end
-            end)
+            if Config.UseTarget then
+                local name = ('teleport_%s_%s'):format(group, pad)
+                exports['vanta-target']:AddBoxZone(name, portal.coords, portal.length, portal.width, {
+                    name = name,
+                    heading = portal.heading,
+                    minZ = portal.coords.z - 5,
+                    maxZ = portal.coords.z + 5,
+                }, {
+                    options = { {
+                        icon = 'door',
+                        label = targetLabel(v.label),
+                        action = function() usePad(group, pad) end,
+                        canInteract = function() return v.allowVeh or not IsPedInAnyVehicle(PlayerPedId(), false) end,
+                    } },
+                    distance = v.allowVeh and 4.0 or 2.5,
+                })
+            else
+                Zones.AddBox(portal.coords, portal.length, portal.width, {
+                    heading = portal.heading,
+                    minZ = portal.coords.z - 5,
+                    maxZ = portal.coords.z + 5,
+                }, function()
+                    local wasIdle = current == nil
+                    current = { group = group, pad = pad }
+                    exports['vanta-core']:DrawText(v.label or ('[E] ' .. Lang:t('teleport.teleport_default')), 'left')
+                    if wasIdle then promptLoop() end
+                end, function()
+                    if current and current.group == group and current.pad == pad then
+                        current = nil
+                        exports['vanta-core']:HideText()
+                    end
+                end)
+            end
         end
     end
 end)

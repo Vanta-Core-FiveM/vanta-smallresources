@@ -1,5 +1,5 @@
 Config = {}
-Config.UseTarget = GetConvar('UseTarget', 'false') == 'true' -- Use vanta-target interactions (set `setr UseTarget true` in server.cfg rather than changing this)
+Config.UseTarget = GetConvar('UseTarget', 'true') ~= 'false' and GetResourceState('vanta-target') ~= 'missing' -- vanta-target interactions (on by default; `setr UseTarget false` in server.cfg for [E] prompts)
 Config.PauseMapText = ''                                     -- Text shown above the map when ESC is pressed. If left empty 'FiveM' will appear
 Config.HarnessUses = 20                                      -- crashes a race harness takes before it breaks
 Config.DamageNeeded = 100.0                                  -- a vehicle can be pushed once its engine health is at or below this. 0-1000

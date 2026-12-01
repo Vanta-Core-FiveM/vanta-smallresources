@@ -55,6 +55,7 @@ local function promptLoop()
 end
 
 CreateThread(function()
+    if Config.UseTarget then while GetResourceState('vanta-target') ~= 'started' do Wait(100) end end -- target points need it running
     for k, v in pairs(Config.CarWash.locations) do
         if Config.UseTarget then
             exports['vanta-target']:AddBoxZone('carwash_' .. k, v.coords, v.length, v.width, {
