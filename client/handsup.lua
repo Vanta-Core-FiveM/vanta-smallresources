@@ -3,9 +3,11 @@ local DICT = 'missminuteman_1ig_2'
 
 local function isHandcuffed()
     if Core.Functions.GetPlayerData().metadata.ishandcuffed then return true end
-    if GetResourceState('qb-policejob') == 'started' then
-        local ok, cuffed = pcall(function() return exports['qb-policejob']:IsHandcuffed() end)
-        return ok and cuffed or false
+    for _, police in ipairs({ 'vanta-policejob', 'qb-policejob' }) do
+        if GetResourceState(police) == 'started' then
+            local ok, cuffed = pcall(function() return exports[police]:IsHandcuffed() end)
+            return ok and cuffed or false
+        end
     end
     return false
 end
