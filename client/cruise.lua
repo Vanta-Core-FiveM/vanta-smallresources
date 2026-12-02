@@ -5,7 +5,7 @@ local NO_CRUISE = { [13] = true, [14] = true, [15] = true, [16] = true, [21] = t
 local active = false
 
 local function fuelOf(vehicle)
-    for _, resource in ipairs({ 'LegacyFuel', 'qb-fuel', 'cdn-fuel', 'ps-fuel' }) do
+    for _, resource in ipairs({ 'vanta-fuel', 'LegacyFuel', 'qb-fuel', 'cdn-fuel', 'ps-fuel' }) do
         if GetResourceState(resource) == 'started' then
             local ok, fuel = pcall(function() return exports[resource]:GetFuel(vehicle) end)
             if ok and fuel then return fuel end
