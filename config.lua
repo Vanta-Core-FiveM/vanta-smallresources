@@ -113,7 +113,10 @@ Config.Consumables = {
         ['sandwich'] = { 35, 54 },
         ['tosti'] = { 40, 50 },
         ['twerks_candy'] = { 35, 54 },
-        ['snikkel_candy'] = { 40, 50 }
+        ['snikkel_candy'] = { 40, 50 },
+        ['hotdog_perfect'] = { 45, 60 }, -- vanta-hotdogjob
+        ['hotdog_rare'] = { 35, 50 },
+        ['hotdog_common'] = { 25, 40 }
     },
     drink = { -- default drink items
         ['water_bottle'] = { 35, 54 },
